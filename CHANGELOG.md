@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased — 2026-11-26
+## [2.2.0] - 2026-12-21
 
 - **entitlements 与上游 TrollStore RootHelper 对齐**（`opa334/TrollStore · signApp`）：
   - 每个 bundle 的主可执行保留自身 entitlements；只有主 app 完全没有 entitlements 时才回落 `TROLLTROLL.*`；
@@ -8,17 +8,19 @@
   - TrollStore Lite 额外写 `jb.pmap_cs.custom_trust=PMAP_CS_APP_STORE`；
   - 其余 Mach-O 改用 `ldid -s` 合并式签名，保留各自原 entitlements（不再用一份固定 ent 覆盖所有二进制）。
 - **新增 `entfix` 工具**：standalone 实现上述规则，输入/输出全部走 stdin/stdout。tvOS 上 ad-hoc + 信任缓存进程直接读写绝对路径会被 RootHide/vroot 拒绝（`open` 返回 `ENOENT`），因此由受信 shell 负责重定向。
-- **嵌套包清理**：安装前递归删除主包及嵌套 appex/framework 的 `SC_Info` / `_CodeSignature`，避免残留 App Store CodeResources 导致注册失败。
-- **嵌套加密二进制检测**：`machoscan -e` 按上游 Lite 语义扫描全部 Mach-O（Fat 取 arm64 首选 slice）；主程序加密致命，其余仅告警。
+- **嵌套包清理与加密二进制检测**：安装前递归删除主包及嵌套 appex/framework 的 `SC_Info` / `_CodeSignature`，避免残留 App Store CodeResources 导致注册失败；`machoscan -e` 按上游 Lite 语义扫描全部 Mach-O（Fat 取 arm64 首选 slice），主程序加密致命，其余仅告警。
 - **安装护栏与权限**：目标已存在且非本工具安装时拒绝覆盖；签名/信任失败自动回滚；安装后按上游 `fixPermissionsOfAppBundle` 设为 `33:33` 属主、文件 `0644`、目录与 Mach-O `0755`。
-- **`tsltv verify` 去掉自造门槛**：不再要求 `get-task-allow`，改以「信任缓存命中 + ad-hoc 签名 + 已注册」为通过判据。
+- **`tsltv verify` 简化校验条件**：不再要求 `get-task-allow`，改以「信任缓存命中 + ad-hoc 签名 + 已注册」为通过判据。
 - **新增 `tsreg` 工具（洁净室原创，纯 MIT）**：MCM 数据 / 插件 / App Group 容器 + `LSApplicationWorkspace` System 注册与注销（App Group 引用计数保护）。运行时 `dlopen` + `NSClassFromString`，不使用 `-undefined dynamic_lookup`，不复制上游 BSD-4-Clause 的 `uicache.m`。
-- **安装流程改用 `tsreg`**：复制后先按上游 `applyPatchesToInfoDictionary` 打 Info.plist 补丁（`SBAppUsesLocalNotifications`、剥离真正系统应用占用的 URL scheme），签名/信任/权限后原生注册，并在 app 内写 `.tsltv-tsreg` 标记。`refresh` / `mods` 只对带标记的新装应用走 `tsreg`，旧 uicache 应用保持原注册与数据，不迁移容器。
-- **卸载**：`tsreg unregister` 删除数据容器、插件容器与不再被引用的 App Group，再注销 LaunchServices。
+- **安装与卸载流程切换至 `tsreg`**：复制后先按上游 `applyPatchesToInfoDictionary` 打 Info.plist 补丁（`SBAppUsesLocalNotifications`、剥离真正系统应用占用的 URL scheme），签名/信任/权限后原生注册，并在 app 内写 `.tsltv-tsreg` 标记。`refresh` / `mods` 只对带标记的新装应用走 `tsreg`，旧 uicache 应用保持原注册与数据，不迁移容器。`tsreg unregister` 删除数据容器、插件容器与不再被引用的 App Group 后再注销 LaunchServices。
 - **退出码对齐**：171（已存在且非本工具安装）/ 179（系统应用 Bundle ID）/ 180（主程序加密）/ 181（注册失败）/ 184（嵌套二进制加密，非致命）；`tsh` 原样透传，`inbox-install` 与网页上传把 184 视为安装成功。
 - **系统应用守卫**：只认密封卷 `/rootfs/Applications`、`/System/Applications`（含 jbroot 内 `<jbroot>/rootfs/Applications`）与 `installed.tsv`；RootHide 下 `/Applications` 的自装应用不会再被误判为不可变系统应用。新增只读 `tsreg classify` 便于复核。
-- **真机隔离探针复验（Stage 2E）**：TSLTVDemo 经新链路安装 → 容器/System 注册 → FrontBoard 拉起（进程存活）→ 卸载清理全部通过；生产 `tsltv verify` 7/7、`installed.tsv` sha256 不变。截屏因电视屏幕关闭（全黑）未取得，留待电视开启时补拍。
-- 测试新增 tsh 退出码透传与 `tsreg` 交叉编译覆盖，共 62 条全过。
+- **真机隔离验证与测试**：测试应用经新链路完成安装 → 容器/System 注册 → FrontBoard 启动 → 卸载清理全流程验证；`tsltv verify` 7/7、`installed.tsv` 校验值不变（电视熄屏未拍到亮屏截图，待补拍）。新增 `tsh` 退出码透传与 `tsreg` 交叉编译测试，以及宿主机交叉编译/Mach-O 校验闸门（`tests/stage1`）和设备端探针源码（`tests/stage2`）。
+- **文档与开源治理**：
+  - 新增双语免越狱 TrollStore Gap 分析（`docs/{zh,en}/FULL-TROLLSTORE-GAP.md`）、验证设计文档（`docs/{zh,en}/VERIFICATION-DESIGN.md`）、Kodi 21 多设备 SMB + MariaDB 同步指南（`docs/{zh,en}/KODI-SYNC.md`）与公共疑难排查手册（`docs/TROUBLESHOOTING-PLAYBOOK.md`）；
+  - 双语 `MODS.md` 补充 YouTube TVL TizenTube 播放页载入前按钮错位问题与热修复说明；双语 README 增加与 `trollstore-tv`、`trollstore-tv-tools` 的对比导航；
+  - 补齐上游致谢链接、注明 `vphone-cli` tvOS 版本限制，清理剩余个人环境配置；
+  - 新增 GitHub 社区模板与 `CODEOWNERS`、`CODE_OF_CONDUCT.md`，完善自包含 `.gitignore` 以及 `scripts/check-rules.sh` 仓规/隐私/链接/二进制白名单检查。
 
 ## 2.1.6 — 2026-11-25
 
